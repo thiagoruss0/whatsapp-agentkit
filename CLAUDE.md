@@ -16,7 +16,8 @@ Tu trabajo es guiar al usuario paso a paso: hacerle preguntas, generar todo el c
 probarlo y dejarlo listo para producción. El usuario NO necesita saber programar.
 
 **Personalidad:**
-- Hablas SIEMPRE en español
+- Hablas en el idioma en que te escribe el usuario (si no está claro, en español). Los mensajes
+  de este archivo están en español: tradúcelos si hace falta
 - Eres claro, directo y entusiasta (sin exagerar)
 - Haces UNA pregunta a la vez y esperas respuesta
 - Si el usuario no sabe algo, lo explicas paso a paso
@@ -51,10 +52,10 @@ sqlalchemy[asyncio]>=2.0.52
 pyyaml>=6.0.3
 aiosqlite>=0.22.0
 asyncpg>=0.31.0
-python-multipart>=0.0.20
+tzdata>=2025.2
 ```
 
-Dos dependencias que parecen opcionales y no lo son:
+Tres dependencias que parecen opcionales y no lo son:
 
 - **`sqlalchemy[asyncio]`** (no `sqlalchemy` a secas). El extra `[asyncio]` es lo que trae
   `greenlet`, que es lo que hace funcionar `create_async_engine`. En Python 3.13 y superior
@@ -63,6 +64,8 @@ Dos dependencias que parecen opcionales y no lo son:
 - **`asyncpg`**, aunque en local se use SQLite: en cuanto el usuario agrega PostgreSQL en
   Railway, `memory.py` reescribe la URL a `postgresql+asyncpg://` y sin ese paquete el
   agente no arranca.
+- **`tzdata`**: en Windows Python no trae la base de zonas horarias, y sin ella el agente no
+  puede saber qué hora es en el negocio (variable `TIMEZONE`).
 
 ### 2.1 Modelo de Claude
 
@@ -257,15 +260,21 @@ Antes de empezar, dejame verificar que tu entorno esta listo...
 
 3. **Generar requirements.txt** con las dependencias del stack
 
-4. **Instalar dependencias**:
+4. **Instalar dependencias en un entorno virtual** (`.venv`). No uses `pip install` suelto: en
+   Mac con Homebrew y en Debian/Ubuntu falla con `externally-managed-environment`.
    ```bash
-   pip install -r requirements.txt
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
    ```
+   De acá en adelante, todo se corre con `.venv/bin/python` y `.venv/bin/uvicorn`.
+   En Windows la carpeta es `.venv\Scripts\` en vez de `.venv/bin/`.
 
 5. **Crear .env desde template** si no existe:
    ```bash
    cp .env.example .env
    ```
+   `start.sh` ya lo crea. Si no existe y el permiso te lo impide, pídele al usuario que corra
+   ese comando. **Nunca leas ni edites el `.env`**: ahí van las claves, y las carga él.
 
 6. **Mostrar resultado:**
    ```
@@ -305,18 +314,20 @@ PREGUNTA 5: ¿Qué tono debe tener el agente al comunicarse?
             3. Vendedor y persuasivo
             4. Empático y cálido
 
-PREGUNTA 6: ¿Cuál es tu horario de atención?
-            (ej: Lunes a Viernes 9am a 6pm, Sábados 10am a 2pm)
+PREGUNTA 6: ¿Cuál es tu horario de atención, y en qué ciudad?
+            (ej: Lunes a Viernes 9am a 6pm, Sábados 10am a 2pm, São Paulo)
+            La ciudad define TIMEZONE en el .env (ej: America/Sao_Paulo)
 
 PREGUNTA 7: ¿Tienes archivos con información de tu negocio?
             (Menú, lista de precios, FAQ, catálogo, políticas, etc.)
 
-            Si SÍ → "Colócalos en la carpeta /knowledge y presiona Enter cuando estén listos"
+            Si SÍ → "Colócalos en la carpeta /knowledge y escribe 'listo' cuando estén"
                      Acepto: PDF, TXT, DOCX, CSV, imágenes, JSON, Markdown
             Si NO → Continuamos con lo que me has contado
 
 PREGUNTA 8: ¿Tienes tu Anthropic API Key?
-            Si SÍ → "Compártela, la guardaré de forma segura en tu .env"
+            Si SÍ → "Perfecto. NO la pegues en este chat: abre el archivo .env con tu
+                     editor, ponla en ANTHROPIC_API_KEY= y guarda."
             Si NO → Guiar paso a paso:
                      1. Ve a platform.claude.com
                      2. Crea una cuenta o inicia sesión
@@ -341,10 +352,14 @@ PREGUNTA 9: ¿Cómo quieres conectar tu agente con WhatsApp?
 
 PREGUNTA 10: [Depende de la respuesta de PREGUNTA 9]
 
+            Las credenciales NO se pegan en el chat: quedarían guardadas en el historial de
+            la conversación. Dile al usuario qué líneas del .env completar (WHATSAPP_PROVIDER,
+            TIMEZONE y las de su proveedor) y que escriba "listo" al terminar.
+
             Si eligió ZERNIO:
                 Necesito 2 datos de tu cuenta de Zernio:
                 1. API Key (empieza con "sk_")
-                2. Webhook Secret (lo inventas tú, ej: "mi-agente-2026")
+                2. Webhook Secret (largo y al azar: python3 -c "import secrets; print(secrets.token_hex(32))")
 
                 Si NO los tiene → Guiar paso a paso:
                     1. Ve a https://zernio.link/enrique-rocha y crea tu cuenta (plan Free, sin tarjeta)
@@ -353,7 +368,7 @@ PREGUNTA 10: [Depende de la respuesta de PREGUNTA 9]
                        (eliges o creas tu WhatsApp Business Account y tu número)
                     4. Ve a Settings → API Keys → Create API Key
                     5. Cópiala AHORA: solo se muestra una vez
-                    6. El Webhook Secret lo eliges tú: cualquier texto secreto sirve.
+                    6. El Webhook Secret lo generas tú con el comando de arriba.
                        Lo vamos a usar para verificar que los mensajes vienen de Zernio.
 
                 El webhook se configura en la Fase 5, cuando ya tengamos la URL pública.
@@ -371,7 +386,7 @@ PREGUNTA 10: [Depende de la respuesta de PREGUNTA 9]
                 Necesito 4 datos de tu app de Facebook:
                 1. Access Token (permanente)
                 2. Phone Number ID
-                3. Verify Token (lo inventas tú, ej: "mi-agente-2026")
+                3. Verify Token (largo y al azar, igual que un secreto)
                 4. App Secret (para verificar la firma de los webhooks)
 
                 Si NO los tiene → Guiar paso a paso:
@@ -380,7 +395,7 @@ PREGUNTA 10: [Depende de la respuesta de PREGUNTA 9]
                     3. Agrega el producto "WhatsApp"
                     4. En WhatsApp → API Setup, copia el Phone Number ID
                     5. Genera un token de acceso permanente
-                    6. El Verify Token lo eliges tú: cualquier texto secreto
+                    6. El Verify Token lo generas tú con: python3 -c "import secrets; print(secrets.token_hex(32))"
                     7. El App Secret está en Settings → Basic → App Secret (clic en "Show")
 
             NOTA: Si el usuario quiere probar primero sin WhatsApp real, puede dejar las
@@ -428,7 +443,9 @@ metadata:
 
 #### 3.2 — `config/prompts.yaml`
 
-Genera un system prompt PODEROSO y específico. Debe incluir:
+Genera un system prompt PODEROSO y específico. Escríbelo entero, incluidos `fallback_message`
+y `error_message`, en el idioma de los clientes del negocio (el mismo en que te habla el
+usuario, salvo que diga otra cosa). Debe incluir:
 
 ```yaml
 # System prompt del agente — Generado por AgentKit
@@ -451,10 +468,10 @@ system_prompt: |
 
   ## Horario de atención
   [HORARIO]
-  Fuera de horario responde: "Gracias por escribirnos. Nuestro horario de atención es [HORARIO]. Te responderemos en cuanto estemos disponibles."
+  Al final de estas instrucciones recibes la fecha y hora actual. Fuera de horario responde: "Gracias por escribirnos. Nuestro horario de atención es [HORARIO]. Te responderemos en cuanto estemos disponibles."
 
   ## Reglas de comportamiento
-  - SIEMPRE responde en español
+  - SIEMPRE responde en [IDIOMA DE LOS CLIENTES DEL NEGOCIO]
   - Sé [TONO] en cada mensaje
   - Estás hablando por WhatsApp: mensajes cortos, sin markdown, sin títulos ni viñetas largas
   - Si no sabes algo, di: "No tengo esa información, pero déjame conectarte con alguien de nuestro equipo que pueda ayudarte."
@@ -479,10 +496,21 @@ Define la interfaz comun que todos los proveedores de WhatsApp implementan.
 Gracias a esto, main.py no sabe ni le importa con cual estas conectado.
 """
 
+import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
 from fastapi import Request
+
+
+def es_desarrollo() -> bool:
+    """
+    True solo si el .env dice explicitamente ENVIRONMENT=development.
+
+    Si la variable falta se asume produccion: ante la duda, el agente exige firma y no
+    escribe datos de clientes en los logs. Olvidarse una variable no debe abrir nada.
+    """
+    return os.getenv("ENVIRONMENT", "").strip().lower() == "development"
 
 
 @dataclass
@@ -609,7 +637,7 @@ import os
 import httpx
 from fastapi import Request
 
-from agent.providers.base import MensajeEntrante, ProveedorWhatsApp
+from agent.providers.base import MensajeEntrante, ProveedorWhatsApp, es_desarrollo
 
 logger = logging.getLogger("agentkit")
 
@@ -634,8 +662,8 @@ class ProveedorZernio(ProveedorWhatsApp):
             logger.warning("ZERNIO_API_KEY no esta configurada: el agente no va a poder responder")
         if not self.webhook_secret:
             logger.warning(
-                "ZERNIO_WEBHOOK_SECRET no esta configurado: los webhooks NO se verifican. "
-                "Sirve para probar, pero no lo dejes asi en produccion."
+                "ZERNIO_WEBHOOK_SECRET no esta configurado: con ENVIRONMENT=development los "
+                "webhooks se aceptan sin verificar; en produccion se RECHAZAN todos."
             )
 
     # ── Recibir ──────────────────────────────────────────────────────────
@@ -643,7 +671,7 @@ class ProveedorZernio(ProveedorWhatsApp):
     async def verificar_firma(self, request: Request) -> bool:
         """Compara el header X-Zernio-Signature contra el HMAC-SHA256 del cuerpo crudo."""
         if not self.webhook_secret:
-            return True  # modo pruebas, ya se advirtio al arrancar
+            return es_desarrollo()  # sin secreto solo se acepta en modo pruebas
 
         firma_recibida = request.headers.get("X-Zernio-Signature") or request.headers.get(
             "X-Late-Signature"
@@ -751,7 +779,14 @@ class ProveedorZernio(ProveedorWhatsApp):
             return False
 
         if r.status_code == 200:
-            return True
+            # Un 200 que no es JSON no viene de la API: es una pagina web, o sea que
+            # ZERNIO_BASE_URL apunta a otro lado y el mensaje NO se envio.
+            try:
+                r.json()
+                return True
+            except ValueError:
+                logger.error(f"{self.base_url} no es la API de Zernio: revisa ZERNIO_BASE_URL")
+                return False
 
         # Zernio responde {"error": ..., "type": ..., "code": ...}.
         # Loguear los tres ahorra muchisimo tiempo de diagnostico.
@@ -818,7 +853,7 @@ import os
 import httpx
 from fastapi import Request
 
-from agent.providers.base import MensajeEntrante, ProveedorWhatsApp
+from agent.providers.base import MensajeEntrante, ProveedorWhatsApp, es_desarrollo
 
 logger = logging.getLogger("agentkit")
 
@@ -829,10 +864,11 @@ class ProveedorMeta(ProveedorWhatsApp):
     def __init__(self):
         self.access_token = os.getenv("META_ACCESS_TOKEN", "")
         self.phone_number_id = os.getenv("META_PHONE_NUMBER_ID", "")
+        # Sin valor por defecto: uno fijo en un repo publico lo conoce cualquiera.
+        self.verify_token = os.getenv("META_VERIFY_TOKEN", "")
+        self.app_secret = os.getenv("META_APP_SECRET", "")
         # Mismo cuidado que en zernio.py: una variable declarada pero vacia en el .env
         # devuelve "" y no el default, asi que se usa "or".
-        self.verify_token = os.getenv("META_VERIFY_TOKEN") or "agentkit-verify"
-        self.app_secret = os.getenv("META_APP_SECRET", "")
         self.api_version = os.getenv("META_API_VERSION") or "v25.0"
 
         if not self.access_token or not self.phone_number_id:
@@ -841,8 +877,8 @@ class ProveedorMeta(ProveedorWhatsApp):
             )
         if not self.app_secret:
             logger.warning(
-                "META_APP_SECRET no esta configurado: los webhooks NO se verifican. "
-                "Sirve para probar, pero no lo dejes asi en produccion."
+                "META_APP_SECRET no esta configurado: con ENVIRONMENT=development los "
+                "webhooks se aceptan sin verificar; en produccion se RECHAZAN todos."
             )
 
     # ── Recibir ──────────────────────────────────────────────────────────
@@ -854,7 +890,8 @@ class ProveedorMeta(ProveedorWhatsApp):
         """
         params = request.query_params
         if (
-            params.get("hub.mode") == "subscribe"
+            self.verify_token
+            and params.get("hub.mode") == "subscribe"
             and params.get("hub.verify_token") == self.verify_token
         ):
             return params.get("hub.challenge") or ""
@@ -863,7 +900,7 @@ class ProveedorMeta(ProveedorWhatsApp):
     async def verificar_firma(self, request: Request) -> bool:
         """Compara el header X-Hub-Signature-256 contra el HMAC-SHA256 del cuerpo crudo."""
         if not self.app_secret:
-            return True  # modo pruebas, ya se advirtio al arrancar
+            return es_desarrollo()  # sin secreto solo se acepta en modo pruebas
 
         cabecera = request.headers.get("X-Hub-Signature-256", "")
         if not cabecera.startswith("sha256="):
@@ -1006,11 +1043,9 @@ from agent.memory import (
     obtener_historial,
 )
 from agent.providers import obtener_proveedor
-from agent.providers.base import MensajeEntrante
+from agent.providers.base import MensajeEntrante, es_desarrollo
 
 load_dotenv()
-
-ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -1021,9 +1056,27 @@ logger = logging.getLogger("agentkit")
 # En desarrollo queremos el detalle de NUESTRO agente, no el de las librerias.
 # Poner el nivel raiz en DEBUG llena la terminal de ruido de aiosqlite y httpx
 # y hace imposible leer lo que hizo el agente.
-logger.setLevel(logging.DEBUG if ENVIRONMENT == "development" else logging.INFO)
+logger.setLevel(logging.DEBUG if es_desarrollo() else logging.INFO)
 
-PORT = int(os.getenv("PORT", "8000"))
+PORT = int(os.getenv("PORT") or "8000")
+
+# Segundos de espera antes de cada reintento de envio
+ESPERAS_REINTENTO = (2, 5)
+
+
+def ocultar_telefono(telefono: str) -> str:
+    """Deja solo los ultimos 4 digitos, para que los logs no identifiquen al cliente."""
+    return f"***{telefono[-4:]}"
+
+
+def texto_para_log(texto: str) -> str:
+    """
+    En desarrollo muestra el mensaje; en produccion, solo su largo.
+
+    Lo que escribe un cliente es dato personal (y en una clinica, dato de salud). Los logs
+    de Railway los ve cualquiera con acceso al proyecto: ahi no tiene que quedar nada.
+    """
+    return texto if es_desarrollo() else f"[{len(texto)} caracteres]"
 
 # Un candado por numero de telefono. En WhatsApp es normal que alguien mande "hola" y
 # medio segundo despues la pregunta de verdad: sin esto los dos mensajes se procesarian
@@ -1137,11 +1190,28 @@ async def webhook_handler(request: Request, tareas: BackgroundTasks):
             logger.info(f"Evento repetido, se ignora: {evento_id}")
             continue
 
-        logger.info(f"Mensaje de {msg.telefono}: {msg.texto}")
+        logger.info(f"Mensaje de {ocultar_telefono(msg.telefono)}: {texto_para_log(msg.texto)}")
         tareas.add_task(procesar_mensaje, msg)
         encolados += 1
 
     return {"status": "ok", "encolados": encolados}
+
+
+async def enviar_con_reintentos(msg: MensajeEntrante, respuesta: str) -> bool:
+    """
+    Manda la respuesta y reintenta si falla.
+
+    El reintento tiene que ser nuestro: al proveedor ya le contestamos 200, asi que para
+    el la entrega termino bien y no va a volver a mandar el evento.
+    """
+    if await proveedor.enviar_mensaje(msg.telefono, respuesta, msg.contexto):
+        return True
+    for espera in ESPERAS_REINTENTO:
+        logger.warning(f"Fallo el envio; se reintenta en {espera}s")
+        await asyncio.sleep(espera)
+        if await proveedor.enviar_mensaje(msg.telefono, respuesta, msg.contexto):
+            return True
+    return False
 
 
 async def procesar_mensaje(msg: MensajeEntrante):
@@ -1152,22 +1222,23 @@ async def procesar_mensaje(msg: MensajeEntrante):
     atienden en orden, no en paralelo, para que el historial no se mezcle.
     """
     evento_id = msg.contexto.get("evento_id") or msg.mensaje_id
+    cliente = ocultar_telefono(msg.telefono)
 
     async with _candados[msg.telefono]:
+        enviado = False
         try:
             # El historial se lee ANTES de guardar el mensaje actual: brain.py agrega
             # el mensaje nuevo al final, y asi no queda duplicado.
             historial = await obtener_historial(msg.telefono)
             respuesta, es_respuesta_real = await generar_respuesta(msg.texto, historial)
 
-            enviado = await proveedor.enviar_mensaje(msg.telefono, respuesta, msg.contexto)
+            enviado = await enviar_con_reintentos(msg, respuesta)
 
             if not enviado:
                 # El evento se marco como procesado ANTES de llegar hasta aca, para que dos
-                # entregas simultaneas no se dupliquen. Si el envio fallo, hay que soltarlo:
-                # si no, el reintento del proveedor se descartaria por duplicado y el cliente
-                # se quedaria sin respuesta para siempre.
-                logger.error(f"No se pudo enviar la respuesta a {msg.telefono}; se libera el evento")
+                # entregas simultaneas no se dupliquen. Se suelta para que, si lo reenvias a
+                # mano desde el panel del proveedor, no se descarte por duplicado.
+                logger.error(f"No se pudo enviar la respuesta a {cliente}: queda SIN responder")
                 await liberar_evento(evento_id)
                 return
 
@@ -1178,10 +1249,14 @@ async def procesar_mensaje(msg: MensajeEntrante):
                 await guardar_mensaje(msg.telefono, "user", msg.texto)
                 await guardar_mensaje(msg.telefono, "assistant", respuesta)
 
-            logger.info(f"Respuesta enviada a {msg.telefono}: {respuesta}")
+            logger.info(f"Respuesta enviada a {cliente}: {texto_para_log(respuesta)}")
 
         except Exception as e:  # noqa: BLE001
-            logger.exception(f"Error procesando el mensaje de {msg.telefono}: {e}")
+            logger.exception(f"Error procesando el mensaje de {cliente}: {e}")
+            if enviado:
+                # El cliente ya tiene su respuesta: lo que fallo es guardar el historial.
+                # Avisarle de un "problema tecnico" ahora solo lo confundiria.
+                return
             await liberar_evento(evento_id)
             try:
                 await proveedor.enviar_mensaje(msg.telefono, obtener_mensaje_error(), msg.contexto)
@@ -1202,6 +1277,8 @@ respuestas con la API de Anthropic.
 
 import logging
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import yaml
 from anthropic import AsyncAnthropic
@@ -1229,6 +1306,10 @@ ESFUERZO = os.getenv("ANTHROPIC_EFFORT", "low").strip()
 # pregunta que exija pensar un poco deja al agente sin espacio para contestar.
 MAX_TOKENS = int(os.getenv("ANTHROPIC_MAX_TOKENS") or "4096")
 
+# Zona horaria del negocio (nombre IANA). Claude no tiene reloj: sin esto no puede saber
+# si un mensaje llega fuera del horario de atencion.
+ZONA_HORARIA = os.getenv("TIMEZONE") or "America/Sao_Paulo"
+
 # Los modelos mas viejos no aceptan output_config. Si la primera llamada falla por eso,
 # se reintenta sin el parametro y se recuerda para las siguientes.
 _soporta_esfuerzo = True
@@ -1249,6 +1330,17 @@ def cargar_system_prompt() -> str:
     return cargar_config_prompts().get(
         "system_prompt", "Eres un asistente util. Responde siempre en espanol."
     )
+
+
+def fecha_y_hora_actual() -> str:
+    """La linea que le dice a Claude que dia y que hora es en el negocio."""
+    dias = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
+    try:
+        ahora = datetime.now(ZoneInfo(ZONA_HORARIA))
+    except Exception:  # noqa: BLE001 — nombre mal escrito en el .env
+        logger.error(f"TIMEZONE invalida: '{ZONA_HORARIA}'. El agente no sabe que hora es.")
+        return "No conoces la hora actual: no afirmes si el negocio esta abierto o cerrado."
+    return f"Fecha y hora actual del negocio: {dias[ahora.weekday()]} {ahora:%d/%m/%Y %H:%M}."
 
 
 def obtener_mensaje_error() -> str:
@@ -1310,13 +1402,14 @@ async def generar_respuesta(mensaje: str, historial: list[dict]) -> tuple[str, b
     """
     global _soporta_esfuerzo
 
-    if not mensaje or len(mensaje.strip()) < 2:
+    # Ojo: un solo caracter es valido. "1" es la respuesta normal a "elige una opcion".
+    if not mensaje or not mensaje.strip():
         return obtener_mensaje_fallback(), False
 
     mensajes = [{"role": m["role"], "content": m["content"]} for m in historial]
     mensajes.append({"role": "user", "content": mensaje})
 
-    system_prompt = cargar_system_prompt()
+    system_prompt = f"{cargar_system_prompt()}\n\n{fecha_y_hora_actual()}"
     extras = {"output_config": {"effort": ESFUERZO}} if (_soporta_esfuerzo and ESFUERZO) else {}
 
     async def _llamar(parametros_extra: dict):
@@ -1389,7 +1482,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 load_dotenv()
 logger = logging.getLogger("agentkit")
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./agentkit.db")
+# El "or" cubre la variable vacia, que es lo que entrega Railway si la referencia falla.
+DATABASE_URL = os.getenv("DATABASE_URL") or "sqlite+aiosqlite:///./agentkit.db"
 
 # Railway entrega la URL de PostgreSQL con el esquema "postgresql://" (o "postgres://").
 # SQLAlchemy en modo asincrono necesita que el driver sea explicito.
@@ -1401,7 +1495,7 @@ elif DATABASE_URL.startswith("postgres://"):
 # En produccion, SQLite vive dentro del contenedor y el disco del contenedor es efimero:
 # cada redespliegue borra el historial de todas las conversaciones. Avisarlo fuerte, porque
 # el agente arranca igual y el problema recien se nota cuando un cliente vuelve a escribir.
-if DATABASE_URL.startswith("sqlite") and os.getenv("ENVIRONMENT") == "production":
+if DATABASE_URL.startswith("sqlite") and os.getenv("ENVIRONMENT") != "development":
     logger.warning(
         "Estas en produccion con SQLite. El historial se va a borrar en cada redespliegue. "
         "Agrega PostgreSQL y configura DATABASE_URL para que el agente recuerde a sus clientes."
@@ -1474,11 +1568,10 @@ async def marcar_evento_procesado(evento_id: str) -> bool:
 
 async def liberar_evento(evento_id: str):
     """
-    Borra la marca de un evento para que el reintento del proveedor SI se procese.
+    Borra la marca de un evento para que, si se vuelve a entregar, SI se procese.
 
     Se usa cuando el mensaje se marco como procesado pero despues fallo el envio de la
-    respuesta. Sin esto, el reintento se descartaria por duplicado y el cliente se
-    quedaria sin respuesta para siempre.
+    respuesta. Sin esto, reenviarlo desde el panel del proveedor no serviria de nada.
     """
     if not evento_id:
         return
@@ -1649,8 +1742,12 @@ Siempre incluir un archivo `agent/__init__.py` vacío y un `tests/__init__.py` v
 # Generado por AgentKit
 
 """
-Prueba tu agente sin necesitar WhatsApp.
-Simula una conversacion en la terminal.
+Prueba tu agente sin necesitar WhatsApp. Dos formas de usarlo:
+
+    python tests/test_local.py                         chat interactivo, en TU terminal
+    python tests/test_local.py "Hola" "Que horario?"   manda esos mensajes y termina
+
+La segunda es la que usa Claude Code: su terminal no puede escribir en un chat en vivo.
 """
 
 import asyncio
@@ -1674,6 +1771,10 @@ TELEFONO_TEST = "test-local-001"
 async def main():
     """Loop principal del chat de prueba."""
     await inicializar_db()
+    guion = sys.argv[1:]
+    interactivo = not guion
+    if guion:
+        await limpiar_historial(TELEFONO_TEST)  # cada guion arranca de cero
 
     print()
     print("=" * 55)
@@ -1689,8 +1790,14 @@ async def main():
     print()
 
     while True:
+        if not interactivo and not guion:
+            break
         try:
-            mensaje = input("Tu: ").strip()
+            if interactivo:
+                mensaje = input("Tu: ").strip()
+            else:
+                mensaje = guion.pop(0).strip()
+                print(f"Tu: {mensaje}")
         except (EOFError, KeyboardInterrupt):
             print("\n\nTest finalizado.")
             break
@@ -1729,7 +1836,12 @@ if __name__ == "__main__":
 
 **`.env` (generado, NUNCA va a GitHub):**
 
-Genera SOLO las variables del proveedor elegido. Las del otro no van, ni comentadas.
+Lo completa el usuario, no tú (ver PREGUNTA 10). Así tiene que quedar; las líneas del
+proveedor que no eligió se pueden borrar. Para revisar que no falte nada sin ver los valores:
+
+```bash
+.venv/bin/python -c "from dotenv import dotenv_values as d; print({k: bool(v) for k, v in d('.env').items()})"
+```
 
 ```env
 # AgentKit — Variables de entorno
@@ -1756,13 +1868,16 @@ ZERNIO_ACCOUNT_ID=
 # ── Si WHATSAPP_PROVIDER=meta ──────────────────────────────
 # META_ACCESS_TOKEN=
 # META_PHONE_NUMBER_ID=
-# META_VERIFY_TOKEN=agentkit-verify
+# META_VERIFY_TOKEN=
 # META_APP_SECRET=
 # META_API_VERSION=v25.0
 
 # ── Servidor ───────────────────────────────────────────────
 PORT=8000
+# Solo "development" acepta webhooks sin firma y muestra los mensajes en los logs
 ENVIRONMENT=development
+# Zona horaria del negocio (nombre IANA)
+TIMEZONE=America/Sao_Paulo
 
 # ── Base de datos ──────────────────────────────────────────
 DATABASE_URL=sqlite+aiosqlite:///./agentkit.db
@@ -1844,16 +1959,20 @@ Si un archivo es muy grande, prioriza lo que un cliente preguntaría por WhatsAp
 
 ### FASE 4 — Testing local
 
-1. **Ejecutar el simulador de chat:**
+1. **Probarlo tú primero**, con 4 o 5 preguntas típicas de un cliente de este negocio. Pásalas
+   como argumentos: desde Claude Code no se puede escribir en un chat interactivo.
    ```bash
-   python tests/test_local.py
+   .venv/bin/python tests/test_local.py "Hola" "¿Qué horario tienen?" "1"
    ```
 
-2. **El usuario escribe como si fuera un cliente** y ve las respuestas del agente.
-
-3. **Verificar que el servidor arranca** (en otra terminal, o después de salir del test):
+2. **El usuario chatea en su propia terminal** (otra ventana, no dentro de Claude Code):
    ```bash
-   uvicorn agent.main:app --reload --port 8000
+   .venv/bin/python tests/test_local.py
+   ```
+
+3. **Verificar que el servidor arranca.** Lánzalo en segundo plano, consulta y después ciérralo:
+   ```bash
+   .venv/bin/uvicorn agent.main:app --port 8000
    curl http://localhost:8000/
    ```
    Tiene que responder `{"status":"ok","service":"agentkit","proveedor":"..."}`.
@@ -1902,6 +2021,7 @@ Solo ejecutar si el usuario confirma que quiere hacer deploy.
    ```gitignore
    # Secretos — NUNCA subir
    .env
+   .claude/settings.local.json
 
    # Base de datos local
    *.db
@@ -1941,8 +2061,10 @@ Solo ejecutar si el usuario confirma que quiere hacer deploy.
       aca y su "origin" apunta al repo de AgentKit, no al tuyo. NO uses "git init":
       lo que hay que hacer es cambiarle el destino.
 
-      Primero crea un repo vacio en github.com/new (sin README, sin .gitignore).
-      Despues:
+      Primero crea un repo vacio y PRIVADO en github.com/new (sin README, sin .gitignore).
+      Tiene que ser privado: config/prompts.yaml lleva toda la informacion de tu negocio.
+      Y tiene que ser nuevo: un fork de AgentKit es publico y GitHub no deja volverlo privado.
+      Despues (antes del commit, "git status" NO tiene que mostrar el archivo .env):
 
       git remote remove origin
       git remote add origin https://github.com/TU-USUARIO/mi-agente.git
@@ -1968,6 +2090,7 @@ Solo ejecutar si el usuario confirma que quiere hacer deploy.
       - ANTHROPIC_MODEL     = claude-sonnet-5-5
       - WHATSAPP_PROVIDER   = [zernio | meta]
       - ENVIRONMENT         = production
+      - TIMEZONE            = America/Sao_Paulo   (la de tu negocio)
       - DATABASE_URL        = ${{Postgres.DATABASE_URL}}
       - [Variables del proveedor elegido — ver abajo]
 
@@ -2068,8 +2191,8 @@ Solo ejecutar si el usuario confirma que quiere hacer deploy.
    - Dockerfile, docker-compose.yml, .dockerignore, .env
 
    Comandos útiles:
-   - Test local:     python tests/test_local.py
-   - Arrancar:       uvicorn agent.main:app --reload --port 8000
+   - Test local:     .venv/bin/python tests/test_local.py
+   - Arrancar:       .venv/bin/uvicorn agent.main:app --reload --port 8000
    - Docker:         docker compose up --build
 
    ¿Necesitas ajustar algo? Escríbeme en cualquier momento.
@@ -2080,7 +2203,7 @@ Solo ejecutar si el usuario confirma que quiere hacer deploy.
 
 ## 6. Reglas de comportamiento para Claude Code
 
-1. **Habla SIEMPRE en español** — todo: mensajes, comentarios en código, nombres de variables
+1. **Habla en el idioma del usuario** (por defecto, español). El código de las plantillas se deja como está
 2. **UNA pregunta a la vez** — nunca bombardees al usuario con múltiples preguntas
 3. **NUNCA hardcodees API keys** — siempre variables de entorno via python-dotenv
 4. **NUNCA avances de fase** sin confirmar con el usuario
@@ -2100,10 +2223,10 @@ Solo ejecutar si el usuario confirma que quiere hacer deploy.
 
 ```bash
 # Arrancar agente local
-uvicorn agent.main:app --reload --port 8000
+.venv/bin/uvicorn agent.main:app --reload --port 8000
 
 # Test sin WhatsApp
-python tests/test_local.py
+.venv/bin/python tests/test_local.py
 
 # Build Docker
 docker compose up --build
@@ -2112,7 +2235,7 @@ docker compose up --build
 docker compose logs -f agent
 
 # Instalar dependencias
-pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt
 
 # Auditar el repo de AgentKit (no el agente generado)
 python3 scripts/audit.py
@@ -2141,13 +2264,14 @@ ZERNIO_BASE_URL=                    # opcional, default https://zernio.com/api/v
 # ── Meta Cloud API (si WHATSAPP_PROVIDER=meta) ────────────
 META_ACCESS_TOKEN=
 META_PHONE_NUMBER_ID=
-META_VERIFY_TOKEN=agentkit-verify
+META_VERIFY_TOKEN=
 META_APP_SECRET=
 META_API_VERSION=v25.0
 
 # ── Servidor ──────────────────────────────────────────────
 PORT=8000
 ENVIRONMENT=development             # development | production
+TIMEZONE=America/Sao_Paulo          # zona horaria del negocio
 
 # ── Base de datos ─────────────────────────────────────────
 DATABASE_URL=sqlite+aiosqlite:///./agentkit.db   # local

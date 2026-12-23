@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 --version)",
+      "Bash(python3 -m venv .venv)",
+      "Bash(.venv/bin/pip install -r requirements.txt)",
+      "Bash(.venv/bin/python tests/test_local.py *)",
+      "Bash(.venv/bin/uvicorn agent.main:app *)",
+      "Bash(curl http://localhost:8000/)",
+      "Bash(mkdir -p agent/providers config knowledge tests)",
+      "Bash(cp .env.example .env)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Edit(/agent/**)",
+      "Edit(/config/**)",
+      "Edit(/tests/**)",
+      "Edit(/requirements.txt)",
+      "Edit(/Dockerfile)",
+      "Edit(/docker-compose.yml)",
+      "Edit(/.dockerignore)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Edit(./.env)"
+    ]
+  }
+}

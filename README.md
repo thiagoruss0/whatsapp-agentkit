@@ -199,9 +199,8 @@ llegar dos veces. La base de datos garantiza que solo se responda una.
 **Verifica la firma.** Cada webhook viene firmado con HMAC-SHA256 y el agente lo comprueba
 antes de tocar el mensaje. Sin esa verificación, cualquiera que conozca tu URL podría
 inyectarle mensajes a tu agente. Ojo: la comprobación necesita que hayas cargado
-`ZERNIO_WEBHOOK_SECRET` (o `META_APP_SECRET`). Si lo dejas vacío el agente arranca igual
-—para que puedas probar sin trabarte— pero avisa en los logs y deja pasar todo. Antes de
-poner el agente a atender clientes de verdad, cárgalo.
+`ZERNIO_WEBHOOK_SECRET` (o `META_APP_SECRET`). Con `ENVIRONMENT=development` puedes dejarlo
+vacío para probar sin trabarte; en producción, sin ese secreto el agente rechaza todo.
 
 **Además:** cada cliente tiene su propio historial. Si alguien te escribe hoy y vuelve
 mañana, el agente recuerda la conversación anterior. Y nunca inventa información — si no
@@ -301,10 +300,10 @@ salga andando de la caja.
 
 ```bash
 # Probar el agente sin WhatsApp (chat en terminal)
-python tests/test_local.py
+.venv/bin/python tests/test_local.py
 
 # Arrancar el servidor localmente
-uvicorn agent.main:app --reload --port 8000
+.venv/bin/uvicorn agent.main:app --reload --port 8000
 
 # Build Docker para producción
 docker compose up --build

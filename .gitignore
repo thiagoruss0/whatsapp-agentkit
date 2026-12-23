@@ -29,6 +29,9 @@ requirements.txt
 Dockerfile
 docker-compose.yml
 
+# Permisos personales de Claude Code (los compartidos van en settings.json)
+.claude/settings.local.json
+
 # Session state
 config/session.yaml
 
